@@ -1,0 +1,655 @@
+openapi: 3.0.3
+info:
+  title: FamilyWell Full API Specification
+  description: Comprehensive production API for the Family Wellness & Caregiver ecosystem.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local Node.js Development Server
+  - url: https://api.yourdomain.com/v1
+    description: AWS API Gateway Production
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+    # -- 1. IDENTITY & ACCESS --
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+        avatar_url:
+          type: string
+        timezone:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    Family:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        invite_code:
+          type: string
+
+    FamilyMember:
+      type: object
+      properties:
+        family_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [admin, member, viewer]
+        joined_at:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/User'
+
+    # -- 2. WELLNESS ENGINE --
+    DailyCheckin:
+      type: object
+      required:
+        - checkin_date
+        - mood_score
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        checkin_date:
+          type: string
+          format: date
+        mood_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        sleep_hours:
+          type: number
+          format: float
+        water_ml:
+          type: integer
+        step_count:
+          type: integer
+        journal_note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    CustomMetric:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        family_id:
+          type: string
+          format: uuid
+        metric_name:
+          type: string
+        metric_type:
+          type: string
+          enum: [boolean, number]
+
+    # -- 3. ENGAGEMENT & FEED --
+    Post:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        family_id:
+          type: string
+          format: uuid
+        content:
+          type: string
+        post_type:
+          type: string
+          enum: [text_update, checkin, photo]
+        reference_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+
+    Reaction:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        post_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        reaction_type:
+          type: string
+
+    # -- 4. CAREGIVER & ACCESSIBILITY --
+    Medication:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        dosage:
+          type: string
+        frequency_notes:
+          type: string
+        reminder_times:
+          type: array
+          items:
+            type: string
+            format: time
+        is_active:
+          type: boolean
+
+    Appointment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        family_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        location:
+          type: string
+        scheduled_for:
+          type: string
+          format: date-time
+        notes:
+          type: string
+
+    SosAlert:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        family_id:
+          type: string
+          format: uuid
+        triggered_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [active, resolved, false_alarm]
+        resolved_at:
+          type: string
+          format: date-time
+        resolved_by:
+          type: string
+          format: uuid
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ==========================================
+  # 1. USERS & FAMILIES (IDENTITY)
+  # ==========================================
+  /users/me:
+    get:
+      summary: Get current authenticated user profile
+      tags: [Users]
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+    patch:
+      summary: Update user profile
+      tags: [Users]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                first_name:
+                  type: string
+                timezone:
+                  type: string
+                avatar_url:
+                  type: string
+      responses:
+        '200':
+          description: Profile updated
+
+  /families:
+    post:
+      summary: Create a new family
+      tags: [Families]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '201':
+          description: Family created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Family'
+
+  /families/join:
+    post:
+      summary: Join a family using an invite code
+      tags: [Families]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_code]
+              properties:
+                invite_code:
+                  type: string
+      responses:
+        '200':
+          description: Successfully joined
+
+  /families/{familyId}/members:
+    get:
+      summary: List all members of a family
+      tags: [Families]
+      parameters:
+        - in: path
+          name: familyId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Array of members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FamilyMember'
+
+  # ==========================================
+  # 2. WELLNESS ENGINE
+  # ==========================================
+  /checkins:
+    post:
+      summary: Submit daily wellness checkin
+      tags: [Wellness]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DailyCheckin'
+      responses:
+        '201':
+          description: Checkin saved
+        '409':
+          description: Checkin for this date already exists
+
+    get:
+      summary: Get user checkin history
+      tags: [Wellness]
+      parameters:
+        - in: query
+          name: start_date
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: end_date
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Historical checkin data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DailyCheckin'
+
+  /families/{familyId}/metrics:
+    post:
+      summary: Create a custom metric
+      tags: [Wellness]
+      parameters:
+        - in: path
+          name: familyId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [metric_name, metric_type]
+              properties:
+                metric_name:
+                  type: string
+                metric_type:
+                  type: string
+                  enum: [boolean, number]
+      responses:
+        '201':
+          description: Custom metric created
+
+  /metrics/{metricId}/log:
+    post:
+      summary: Log a value for a custom metric
+      tags: [Wellness]
+      parameters:
+        - in: path
+          name: metricId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [logged_date]
+              properties:
+                logged_date:
+                  type: string
+                  format: date
+                numeric_value:
+                  type: number
+                boolean_value:
+                  type: boolean
+      responses:
+        '201':
+          description: Metric logged
+
+  # ==========================================
+  # 3. ENGAGEMENT & FEED
+  # ==========================================
+  /families/{familyId}/feed:
+    get:
+      summary: Get real-time scrolling feed
+      tags: [Feed]
+      parameters:
+        - in: path
+          name: familyId
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: cursor
+          description: Timestamp for pagination
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paginated posts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Post'
+
+  /posts:
+    post:
+      summary: Create a standard text/photo post
+      tags: [Feed]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [family_id, content]
+              properties:
+                family_id:
+                  type: string
+                  format: uuid
+                content:
+                  type: string
+      responses:
+        '201':
+          description: Post created
+
+  /posts/{postId}/reactions:
+    post:
+      summary: Add a reaction
+      tags: [Feed]
+      parameters:
+        - in: path
+          name: postId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reaction_type]
+              properties:
+                reaction_type:
+                  type: string
+      responses:
+        '201':
+          description: Reaction added
+        '409':
+          description: User already added this exact reaction
+
+  # ==========================================
+  # 4. CAREGIVER & ACCESSIBILITY
+  # ==========================================
+  /medications:
+    post:
+      summary: Add a new medication schedule
+      tags: [Caregiver]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Medication'
+      responses:
+        '201':
+          description: Medication schedule created
+
+    get:
+      summary: Get active medications
+      tags: [Caregiver]
+      responses:
+        '200':
+          description: List of medications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Medication'
+
+  /medications/{medicationId}/log:
+    post:
+      summary: Mark a medication as taken
+      tags: [Caregiver]
+      parameters:
+        - in: path
+          name: medicationId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [taken, skipped, late]
+      responses:
+        '201':
+          description: Log created
+
+  /appointments:
+    post:
+      summary: Schedule an appointment
+      tags: [Caregiver]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Appointment'
+      responses:
+        '201':
+          description: Appointment created
+
+    get:
+      summary: Get upcoming appointments
+      tags: [Caregiver]
+      parameters:
+        - in: query
+          name: family_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of appointments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Appointment'
+
+  /sos:
+    post:
+      summary: Trigger an emergency SOS alert
+      tags: [Caregiver]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [family_id]
+              properties:
+                family_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Alert dispatched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SosAlert'
+
+  /sos/{sosId}/resolve:
+    patch:
+      summary: Mark an SOS alert as resolved
+      tags: [Caregiver]
+      parameters:
+        - in: path
+          name: sosId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [resolved, false_alarm]
+      responses:
+        '200':
+          description: SOS status updated

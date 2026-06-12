@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  admin
+  member
+  viewer
+}
+
+// ==========================================
+// 1. IDENTITY & ACCESS
+// ==========================================
+model User {
+  id          String   @id @default(uuid()) @db.Uuid
+  cognitoSub  String   @unique @map("cognito_sub")
+  email       String   @unique
+  firstName   String   @map("first_name")
+  avatarUrl   String?  @map("avatar_url")
+  timezone    String?  @default("UTC")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  families        FamilyMember[]
+  checkins        DailyCheckin[]
+  metricLogs      MetricLog[]
+  posts           Post[]
+  reactions       Reaction[]
+  medications     Medication[]
+  medicationLogs  MedicationLog[] @relation("LoggedBy")
+  appointments    Appointment[]
+  sosAlerts       SosAlert[]
+  resolvedAlerts  SosAlert[]      @relation("ResolvedBy")
+
+  @@map("users")
+}
+
+model Family {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String
+  inviteCode String   @unique @map("invite_code")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  members       FamilyMember[]
+  customMetrics CustomMetric[]
+  posts         Post[]
+  appointments  Appointment[]
+  sosAlerts     SosAlert[]
+
+  @@map("families")
+}
+
+model FamilyMember {
+  familyId String   @map("family_id") @db.Uuid
+  userId   String   @map("user_id") @db.Uuid
+  role     Role     @default(member)
+  joinedAt DateTime @default(now()) @map("joined_at") @db.Timestamptz
+
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([familyId, userId])
+  @@map("family_members")
+}
+
+// ==========================================
+// 2. WELLNESS ENGINE
+// ==========================================
+model DailyCheckin {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  checkinDate DateTime @map("checkin_date") @db.Date
+  moodScore   Int      @map("mood_score") @db.SmallInt
+  sleepHours  Decimal? @map("sleep_hours") @db.Decimal(4, 2)
+  waterMl     Int?     @default(0) @map("water_ml")
+  stepCount   Int?     @default(0) @map("step_count")
+  journalNote String?  @map("journal_note")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, checkinDate])
+  @@index([userId, checkinDate])
+  @@map("daily_checkins")
+}
+
+model CustomMetric {
+  id         String   @id @default(uuid()) @db.Uuid
+  familyId   String   @map("family_id") @db.Uuid
+  metricName String   @map("metric_name")
+  metricType String   @map("metric_type")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  family Family      @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  logs   MetricLog[]
+
+  @@map("custom_metrics")
+}
+
+model MetricLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  metricId     String   @map("metric_id") @db.Uuid
+  loggedDate   DateTime @map("logged_date") @db.Date
+  numericValue Decimal? @map("numeric_value") @db.Decimal(10, 2)
+  booleanValue Boolean? @map("boolean_value")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  metric CustomMetric @relation(fields: [metricId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, metricId, loggedDate])
+  @@map("metric_logs")
+}
+
+// ==========================================
+// 3. ENGAGEMENT & FEED
+// ==========================================
+model Post {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  familyId    String   @map("family_id") @db.Uuid
+  content     String?
+  postType    String   @default("text_update") @map("post_type")
+  referenceId String?  @map("reference_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  family    Family     @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  reactions Reaction[]
+
+  @@index([familyId])
+  @@map("posts")
+}
+
+model Reaction {
+  id           String   @id @default(uuid()) @db.Uuid
+  postId       String   @map("post_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  reactionType String   @map("reaction_type")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId, reactionType])
+  @@map("reactions")
+}
+
+// ==========================================
+// 4. CAREGIVER & ACCESSIBILITY
+// ==========================================
+model Medication {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  name           String
+  dosage         String?
+  frequencyNotes String?  @map("frequency_notes")
+  reminderTimes  String[] @map("reminder_times") 
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logs MedicationLog[]
+
+  @@index([userId])
+  @@map("medications")
+}
+
+model MedicationLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  medicationId String   @map("medication_id") @db.Uuid
+  takenAt      DateTime @default(now()) @map("taken_at") @db.Timestamptz
+  status       String   @default("taken")
+  loggedById   String?  @map("logged_by") @db.Uuid
+
+  medication Medication @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  loggedBy   User?      @relation("LoggedBy", fields: [loggedById], references: [id])
+
+  @@map("medication_logs")
+}
+
+model Appointment {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  familyId     String   @map("family_id") @db.Uuid
+  title        String
+  location     String?
+  scheduledFor DateTime @map("scheduled_for") @db.Timestamptz
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, scheduledFor])
+  @@map("appointments")
+}
+
+model SosAlert {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  familyId     String    @map("family_id") @db.Uuid
+  triggeredAt  DateTime  @default(now()) @map("triggered_at") @db.Timestamptz
+  resolvedAt   DateTime? @map("resolved_at") @db.Timestamptz
+  resolvedById String?   @map("resolved_by") @db.Uuid
+  status       String    @default("active")
+
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  family     Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  resolvedBy User?  @relation("ResolvedBy", fields: [resolvedById], references: [id])
+
+  @@map("sos_alerts")
+}
