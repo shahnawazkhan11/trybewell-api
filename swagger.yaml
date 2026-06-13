@@ -37,6 +37,8 @@ components:
           format: email
         first_name:
           type: string
+        last_name:
+          type: string
         avatar_url:
           type: string
         timezone:

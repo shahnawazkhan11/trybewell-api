@@ -20,6 +20,7 @@ model User {
   cognitoSub  String   @unique @map("cognito_sub")
   email       String   @unique
   firstName   String   @map("first_name")
+  lastName    String?  @map("last_name")
   avatarUrl   String?  @map("avatar_url")
   timezone    String?  @default("UTC")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
