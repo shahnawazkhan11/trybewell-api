@@ -31,7 +31,7 @@ export const addMedication = async (req: Request, res: Response): Promise<void> 
     }
 };
 
-// 2. Get active medications for the user
+// 2. Get active medications for ALL members of the user's family
 export const getActiveMedications = async (req: Request, res: Response): Promise<void> => {
     try {
         const userId = req.user?.id;
@@ -40,15 +40,46 @@ export const getActiveMedications = async (req: Request, res: Response): Promise
             res.status(401).json({ error: 'Unauthorized' });
             return;
         }
+ // Find which family this user belongs to
+        const membership = await prisma.familyMember.findFirst({
+            where: { userId },
+            select: { familyId: true },
+        });
+        if (!membership) {
+            // User has no family yet — return only their own medications
+            const medications = await prisma.medication.findMany({
+                where: { userId, isActive: true },
+                include: { user: { select: { id: true, firstName: true, lastName: true } } },
+            });
+            res.status(200).json(medications);
+            return;
+        }
+        // Get all member userIds in that family
+        const familyMembers = await prisma.familyMember.findMany({
+            where: { familyId: membership.familyId },
+            select: { userId: true },
+        });
+        const memberIds = familyMembers.map((m) => m.userId);
 
+        
+        
+        
+        
         const medications = await prisma.medication.findMany({
             where: {
-                userId: userId,
-                isActive: true
-            }
+
+                 userId: { in: memberIds },
+                isActive: true,
+            },
+            include: {
+                user: { select: { id: true, firstName: true, lastName: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+                
+            
         });
 
-        res.status(200).json(medications);
+        res.status(200).json(medications);     
 
     } catch (error) {
         console.error('[Get Medications Error]:', error);
